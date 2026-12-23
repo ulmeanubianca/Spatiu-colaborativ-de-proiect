@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { sequelize } from '../db.js';
-import { Membership, Project, ROLES, User } from '../models.js';
+import { Comment, Membership, Project, ROLES, Task, User } from '../models.js';
+import { emitProjectEvent } from '../events.js';
 import { createToken, hasProjectRole, requireAuth } from '../auth.js';
 import { checkPassword, hashPassword } from '../passwords.js';
 
@@ -12,6 +13,13 @@ const cleanEmail = (email) => email.trim().toLowerCase();
 const publicUser = (user) => ({ id: user.id, name: user.name, email: user.email });
 const publicProject = (project, role) => ({
   id: project.id, name: project.name, description: project.description ?? null, role,
+});
+const publicComment = (comment) => ({
+  id: comment.id,
+  taskId: comment.taskId,
+  text: comment.text,
+  author: { id: comment.author.id, name: comment.author.name },
+  createdAt: comment.createdAt,
 });
 
 router.post('/auth/register', async (req, res) => {
@@ -54,6 +62,7 @@ router.get('/auth/me', requireAuth, async (req, res) => {
   if (!user) return res.status(401).json({ error: 'Neautentificat' });
   res.json(publicUser(user));
 })
+
 
 // Proiectele mele, cu rolul pe care îl am în fiecare
 router.get('/projects', requireAuth, async (req, res) => {
@@ -128,4 +137,42 @@ router.delete('/projects/:id/members/:userId', requireAuth, async (req, res) => 
   const deleted = await Membership.destroy({ where: { projectId, userId, role: 'member' } });
   if (deleted === 0) return res.status(404).json({ error: 'Persoana nu este în proiect' });
   res.status(204).end(); // a mers, nu avem nimic de trimis înapoi
+});
+
+
+// Comentariile unei sarcini, de la cel mai vechi la cel mai nou
+router.get('/tasks/:id/comments', requireAuth, async (req, res) => {
+  const task = await Task.findByPk(req.params.id, { include: 'board' });
+  if (!task) return res.status(404).json({ error: 'Sarcina nu există' });
+  if (!(await hasProjectRole(req.user.id, task.board.projectId))) {
+    return res.status(403).json({ error: 'Nu ai acces la acest proiect' });
+  }
+  const comments = await Comment.findAll({
+    where: { taskId: task.id },
+    include: 'author',
+    order: [['id', 'ASC']],
+  });
+  res.json(comments.map(publicComment));
+});
+
+// Orice membru al proiectului poate comenta
+router.post('/tasks/:id/comments', requireAuth, async (req, res) => {
+  const task = await Task.findByPk(req.params.id, { include: 'board' });
+  if (!task) return res.status(404).json({ error: 'Sarcina nu există' });
+  if (!(await hasProjectRole(req.user.id, task.board.projectId))) {
+    return res.status(403).json({ error: 'Nu ai acces la acest proiect' });
+  }
+  const { text } = req.body ?? {};
+  if (!isText(text)) {
+    return res.status(400).json({ error: 'Comentariul nu poate fi gol' });
+  }
+  const comment = await Comment.create({
+    text: text.trim(),
+    taskId: task.id,
+    authorId: req.user.id, // din token, nu din ce trimite utilizatorul
+  });
+  await comment.reload({ include: 'author' }); // adu și numele autorului
+  const result = publicComment(comment);
+  emitProjectEvent(task.board.projectId, 'comment.created', result);
+  res.status(201).json(result);
 });
