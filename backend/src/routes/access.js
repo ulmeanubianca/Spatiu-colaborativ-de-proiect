@@ -1,6 +1,7 @@
 import { Router } from 'express';
-import { User } from '../models.js';
-import { createToken, requireAuth } from '../auth.js';
+import { sequelize } from '../db.js';
+import { Membership, Project, ROLES, User } from '../models.js';
+import { createToken, hasProjectRole, requireAuth } from '../auth.js';
 import { checkPassword, hashPassword } from '../passwords.js';
 
 export const router = Router();
@@ -9,6 +10,9 @@ const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const cleanEmail = (email) => email.trim().toLowerCase();
 // Alegem exact ce trimitem, ca passwordHash să nu iasă niciodată din server
 const publicUser = (user) => ({ id: user.id, name: user.name, email: user.email });
+const publicProject = (project, role) => ({
+  id: project.id, name: project.name, description: project.description ?? null, role,
+});
 
 router.post('/auth/register', async (req, res) => {
   const { name, email, password } = req.body ?? {};
@@ -50,3 +54,78 @@ router.get('/auth/me', requireAuth, async (req, res) => {
   if (!user) return res.status(401).json({ error: 'Neautentificat' });
   res.json(publicUser(user));
 })
+
+// Proiectele mele, cu rolul pe care îl am în fiecare
+router.get('/projects', requireAuth, async (req, res) => {
+  const memberships = await Membership.findAll({
+    where: { userId: req.user.id },
+    include: 'project', // adu și proiectul de care ține fiecare rând
+    order: [['projectId', 'ASC']],
+  });
+  res.json(memberships.map((m) => publicProject(m.project, m.role)));
+});
+
+// Cine creează proiectul devine managerul lui
+router.post('/projects', requireAuth, async (req, res) => {
+  const { name, description } = req.body ?? {};
+  if (!isText(name)) {
+    return res.status(400).json({ error: 'Numele proiectului este obligatoriu' });
+  }
+  // Tranzacție: se salvează ambele rânduri sau niciunul
+  const project = await sequelize.transaction(async (transaction) => {
+    const created = await Project.create({ name: name.trim(), description }, { transaction });
+    await Membership.create(
+      { userId: req.user.id, projectId: created.id, role: 'manager' },
+      { transaction },
+    );
+    return created;
+  });
+  res.status(201).json(publicProject(project, 'manager'));
+});
+
+// Orice membru vede cine mai e în proiect
+router.get('/projects/:id/members', requireAuth, async (req, res) => {
+  if (!(await hasProjectRole(req.user.id, req.params.id))) {
+    return res.status(403).json({ error: 'Nu ai acces la acest proiect' });
+  }
+  const memberships = await Membership.findAll({
+    where: { projectId: req.params.id },
+    include: 'user',
+    order: [['id', 'ASC']],
+  });
+  res.json(memberships.map((m) => ({ ...publicUser(m.user), role: m.role })));
+});
+
+// Doar managerul adaugă membri, după emailul contului
+router.post('/projects/:id/members', requireAuth, async (req, res) => {
+  if (!(await hasProjectRole(req.user.id, req.params.id, ['manager']))) {
+    return res.status(403).json({ error: 'Doar managerul poate adăuga membri' });
+  }
+  const { email, role = 'member' } = req.body ?? {};
+  if (!isText(email) || !ROLES.includes(role)) {
+    return res.status(400).json({ error: 'Emailul lipsește sau rolul nu este valid' });
+  }
+  const user = await User.findOne({ where: { email: cleanEmail(email) } });
+  if (!user) return res.status(404).json({ error: 'Nu există un cont cu acest email' });
+  try {
+    await Membership.create({ userId: user.id, projectId: Number(req.params.id), role });
+    res.status(201).json({ ...publicUser(user), role });
+  } catch (err) {
+    if (err.name !== 'SequelizeUniqueConstraintError') throw err;
+    res.status(409).json({ error: 'Persoana este deja în proiect' });
+  }
+});
+
+// Doar managerul scoate membri; managerii nu pot fi scoși
+router.delete('/projects/:id/members/:userId', requireAuth, async (req, res) => {
+  if (!(await hasProjectRole(req.user.id, req.params.id, ['manager']))) {
+    return res.status(403).json({ error: 'Doar managerul poate scoate membri' });
+  }
+  const { id: projectId, userId } = req.params;
+  if (await hasProjectRole(userId, projectId, ['manager'])) {
+    return res.status(409).json({ error: 'Un manager nu poate fi scos din proiect' });
+  }
+  const deleted = await Membership.destroy({ where: { projectId, userId, role: 'member' } });
+  if (deleted === 0) return res.status(404).json({ error: 'Persoana nu este în proiect' });
+  res.status(204).end(); // a mers, nu avem nimic de trimis înapoi
+});
