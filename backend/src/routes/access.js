@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { sequelize } from '../db.js';
 import { Comment, Membership, Project, ROLES, Task, User } from '../models.js';
-import { emitProjectEvent } from '../events.js';
+import { addClient, disconnectUser, emitProjectEvent } from '../events.js';
 import { createToken, hasProjectRole, requireAuth } from '../auth.js';
 import { checkPassword, hashPassword } from '../passwords.js';
 
@@ -118,6 +118,7 @@ router.post('/projects/:id/members', requireAuth, async (req, res) => {
   if (!user) return res.status(404).json({ error: 'Nu există un cont cu acest email' });
   try {
     await Membership.create({ userId: user.id, projectId: Number(req.params.id), role });
+    emitProjectEvent(req.params.id, 'member.added', { userId: user.id, name: user.name, role });
     res.status(201).json({ ...publicUser(user), role });
   } catch (err) {
     if (err.name !== 'SequelizeUniqueConstraintError') throw err;
@@ -136,6 +137,8 @@ router.delete('/projects/:id/members/:userId', requireAuth, async (req, res) => 
   }
   const deleted = await Membership.destroy({ where: { projectId, userId, role: 'member' } });
   if (deleted === 0) return res.status(404).json({ error: 'Persoana nu este în proiect' });
+  disconnectUser(projectId, userId); // nu mai primește nimic din acest moment
+  emitProjectEvent(projectId, 'member.removed', { userId: Number(userId) });
   res.status(204).end(); // a mers, nu avem nimic de trimis înapoi
 });
 
@@ -175,4 +178,13 @@ router.post('/tasks/:id/comments', requireAuth, async (req, res) => {
   const result = publicComment(comment);
   emitProjectEvent(task.board.projectId, 'comment.created', result);
   res.status(201).json(result);
+});
+
+
+// Conexiunea în timp real: rămâne deschisă și primește evenimentele proiectului
+router.get('/projects/:id/events', requireAuth, async (req, res) => {
+  if (!(await hasProjectRole(req.user.id, req.params.id))) {
+    return res.status(403).json({ error: 'Nu ai acces la acest proiect' });
+  }
+  addClient(req.params.id, req.user.id, res);
 });
