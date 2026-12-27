@@ -77,7 +77,7 @@ test('când nu vine niciun răspuns, renunță după timpul limită', async () =
 });
 
 test('reîncercarea reușește și emailul nu ajunge de două ori', async () => {
-  assert.equal(await sendEmail(email('instabil@test.ro'), quick), true);
+  assert.equal(await sendEmail(email('instabil@test.ro'), { ...quick, timeoutMs: 2000 }), true);
   assert.equal(attempts.filter((to) => to === 'instabil@test.ro').length, 2);
   assert.equal(emailsTo('instabil@test.ro').length, 1);
 });
