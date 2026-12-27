@@ -4,7 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --env-file=.env.example --test",
+    "test": "node --env-file=.env.test --test",
+    "email": "node simulator/server.js",    
     "dev": "node --watch --env-file=.env src/server.js",
     "db:init": "node src/init-db.js"
   },

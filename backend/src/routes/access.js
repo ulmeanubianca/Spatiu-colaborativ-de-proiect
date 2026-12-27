@@ -4,6 +4,7 @@ import { Comment, Membership, Project, ROLES, Task, User } from '../models.js';
 import { addClient, disconnectUser, emitProjectEvent } from '../events.js';
 import { createToken, hasProjectRole, requireAuth } from '../auth.js';
 import { checkPassword, hashPassword } from '../passwords.js';
+import { sendEmail } from '../email.js';
 
 export const router = Router();
 
@@ -119,6 +120,13 @@ router.post('/projects/:id/members', requireAuth, async (req, res) => {
   try {
     await Membership.create({ userId: user.id, projectId: Number(req.params.id), role });
     emitProjectEvent(req.params.id, 'member.added', { userId: user.id, name: user.name, role });
+        const project = await Project.findByPk(req.params.id);
+    // Intenționat fără await: nu ținem managerul în loc după serviciul de email
+    sendEmail({
+      to: user.email,
+      subject: `Ai fost adăugat în proiectul ${project.name}`,
+      text: `Salut, ${user.name}! Rolul tău în proiect este: ${role}.`,
+    });
     res.status(201).json({ ...publicUser(user), role });
   } catch (err) {
     if (err.name !== 'SequelizeUniqueConstraintError') throw err;
