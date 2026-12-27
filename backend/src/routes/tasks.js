@@ -1,5 +1,7 @@
 import { Router } from 'express';
-import { Board, STATUSES, Task } from '../models.js';
+import { sequelize } from '../db.js';
+import { Board, Membership, STATUSES, Task, TaskHistory } from '../models.js';
+import { checkTransition } from '../workflow.js';
 import { emitProjectEvent } from '../events.js';
 import { hasProjectRole, requireAuth } from '../auth.js';
 
@@ -124,4 +126,142 @@ router.post('/boards/:id/tasks', requireAuth, async (req, res) => {
   const result = publicTask(task);
   emitProjectEvent(board.projectId, 'task.created', result);
   res.status(201).json(result);
+});
+
+// Sarcina, proiectul ei și rolul meu în acel proiect
+async function findTask(req, res) {
+  const task = await Task.findByPk(req.params.id, { include: 'board' });
+  if (!task) {
+    res.status(404).json({ error: 'Sarcina nu există' });
+    return null;
+  }
+  const { projectId } = task.board;
+  const membership = await Membership.findOne({ where: { userId: req.user.id, projectId } });
+  if (!membership) {
+    res.status(403).json({ error: 'Nu ai acces la acest proiect' });
+    return null;
+  }
+  return { task, projectId, role: membership.role };
+}
+
+const STALE = 'Sarcina a fost modificată între timp. Reîncarcă și încearcă din nou';
+
+// SQLite permite o singură scriere odată, așa că salvările își așteaptă rândul
+let queue = Promise.resolve();
+function inTurn(job) {
+  const result = queue.then(job);
+  queue = result.catch(() => {}); // o eroare nu trebuie să blocheze coada
+  return result;
+}
+
+// Salvează doar dacă versiunea nu s-a schimbat și notează în istoric ce s-a modificat
+async function saveTask(task, changes, userId) {
+  return inTurn(() => sequelize.transaction(async (transaction) => {
+    const [updated] = await Task.update(
+      { ...changes, version: task.version + 1 },
+      { where: { id: task.id, version: task.version }, transaction },
+    );
+    if (updated === 0) return false; // altcineva a salvat primul
+    await TaskHistory.bulkCreate(Object.entries(changes).map(([field, value]) => ({
+      taskId: task.id,
+      userId,
+      field,
+      oldValue: task[field] === null ? null : String(task[field]),
+      newValue: value === null ? null : String(value),
+    })), { transaction, validate: true });
+    return true;
+  }));
+}
+// Salvează, anunță ceilalți membri și întoarce sarcina nouă
+async function saveAndReply(req, res, { task, projectId }, changes) {
+  if (!(await saveTask(task, changes, req.user.id))) {
+    return res.status(409).json({ error: STALE });
+  }
+  await task.reload();
+  const result = publicTask(task);
+  emitProjectEvent(projectId, 'task.updated', result);
+  res.json(result);
+}
+
+router.get('/tasks/:id', requireAuth, async (req, res) => {
+  const found = await findTask(req, res);
+  if (found) res.json(publicTask(found.task));
+});
+
+// Modifică detaliile sarcinii; starea se schimbă doar prin ruta de mai jos
+router.patch('/tasks/:id', requireAuth, async (req, res) => {
+  const found = await findTask(req, res);
+  if (!found) return;
+  const { task, projectId } = found;
+  const body = req.body ?? {};
+  const { version, title, description, dueDate, assigneeId } = body;
+
+  if (!Number.isInteger(version)) {
+    return res.status(400).json({ error: 'Versiunea sarcinii este obligatorie' });
+  }
+  if (version !== task.version) return res.status(409).json({ error: STALE });
+  if (task.status === 'DONE') {
+    return res.status(409).json({ error: 'O sarcină terminată nu mai poate fi modificată' });
+  }
+  if ('status' in body) {
+    return res.status(400).json({ error: 'Starea se schimbă prin /tasks/:id/status' });
+  }
+  if (title !== undefined && !isText(title)) {
+    return res.status(400).json({ error: 'Titlul nu poate fi gol' });
+  }
+  if (description !== undefined && description !== null && typeof description !== 'string') {
+    return res.status(400).json({ error: 'Descrierea trebuie să fie text' });
+  }
+  if (dueDate !== undefined && dueDate !== null && !isDate(dueDate)) {
+    return res.status(400).json({ error: 'Termenul trebuie să fie o dată de forma AAAA-LL-ZZ' });
+  }
+  if (assigneeId !== undefined && assigneeId !== null
+    && (!Number.isInteger(assigneeId) || !(await hasProjectRole(assigneeId, projectId)))) {
+    return res.status(400).json({ error: 'Poți asigna doar un membru al proiectului' });
+  }
+  if (assigneeId === null && task.status !== 'TODO') {
+    return res.status(409).json({ error: 'O sarcină începută trebuie să rămână asignată' });
+  }
+
+  // Păstrăm doar câmpurile trimise care chiar se schimbă
+  const wanted = { title: title?.trim(), description, dueDate, assigneeId };
+  const changes = Object.fromEntries(
+    Object.entries(wanted).filter(([key, value]) => value !== undefined && value !== task[key]),
+  );
+  if (Object.keys(changes).length === 0) return res.json(publicTask(task));
+  await saveAndReply(req, res, found, changes);
+});
+
+// Schimbă starea, după regulile din workflow.js
+router.post('/tasks/:id/status', requireAuth, async (req, res) => {
+  const found = await findTask(req, res);
+  if (!found) return;
+  const { task, role } = found;
+  const { status, version } = req.body ?? {};
+
+  if (!STATUSES.includes(status) || !Number.isInteger(version)) {
+    return res.status(400).json({ error: 'Starea sau versiunea nu este validă' });
+  }
+  if (version !== task.version) return res.status(409).json({ error: STALE });
+  const problem = checkTransition(task, status, { userId: req.user.id, role });
+  if (problem) return res.status(problem.status).json({ error: problem.error });
+  await saveAndReply(req, res, found, { status });
+});
+
+// Cine, ce și când a modificat
+router.get('/tasks/:id/history', requireAuth, async (req, res) => {
+  const found = await findTask(req, res);
+  if (!found) return;
+  const entries = await TaskHistory.findAll({
+    where: { taskId: found.task.id },
+    include: 'user',
+    order: [['id', 'ASC']],
+  });
+  res.json(entries.map((e) => ({
+    field: e.field,
+    oldValue: e.oldValue,
+    newValue: e.newValue,
+    user: { id: e.user.id, name: e.user.name },
+    createdAt: e.createdAt,
+  })));
 });
