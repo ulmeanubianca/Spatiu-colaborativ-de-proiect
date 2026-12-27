@@ -1,0 +1,57 @@
+### 1. Creează contul Anei (409 dacă există deja, e în regulă)
+POST http://localhost:3000/auth/register
+Content-Type: application/json
+ 
+{ "name": "Ana", "email": "ana@test.ro", "password": "parola-buna" }
+ 
+### 2. Creează contul lui Ion
+POST http://localhost:3000/auth/register
+Content-Type: application/json
+ 
+{ "name": "Ion", "email": "ion@test.ro", "password": "parola-buna" }
+ 
+### 3. Login Ana
+# @name ana
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+ 
+{ "email": "ana@test.ro", "password": "parola-buna" }
+ 
+### 4. Login Ion
+# @name ion
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+ 
+{ "email": "ion@test.ro", "password": "parola-buna" }
+ 
+### 5. Ana creează un proiect și devine manager
+# @name proiect
+POST http://localhost:3000/projects
+Content-Type: application/json
+Authorization: Bearer {{ana.response.body.token}}
+ 
+{ "name": "Tema TW", "description": "Spatiu colaborativ" }
+ 
+### 6. Ion încearcă să vadă membrii: 403, nu e în proiect
+GET http://localhost:3000/projects/{{proiect.response.body.id}}/members
+Authorization: Bearer {{ion.response.body.token}}
+ 
+### 7. Ana îl adaugă pe Ion
+POST http://localhost:3000/projects/{{proiect.response.body.id}}/members
+Content-Type: application/json
+Authorization: Bearer {{ana.response.body.token}}
+ 
+{ "email": "ion@test.ro" }
+ 
+### 8. Proiectele lui Ion: acum apare "Tema TW", cu rolul member
+GET http://localhost:3000/projects
+Authorization: Bearer {{ion.response.body.token}}
+ 
+### 9. Ion încearcă s-o scoată pe Ana: 403, nu e manager
+DELETE http://localhost:3000/projects/{{proiect.response.body.id}}/members/{{ana.response.body.user.id}}
+Authorization: Bearer {{ion.response.body.token}}
+ 
+### 10. Ana îl scoate pe Ion: 204
+DELETE http://localhost:3000/projects/{{proiect.response.body.id}}/members/{{ion.response.body.user.id}}
+Authorization: Bearer {{ana.response.body.token}}
+ 

@@ -27,3 +27,9 @@ export function disconnectUser(projectId, userId) {
     }
   }
 }
+
+// La 20 de secunde trimitem un semn de viață, ca un client să știe că firul merge
+const PING_MS = 20000;
+setInterval(() => {
+  for (const client of clients) client.res.write(': ping\n\n');
+}, PING_MS).unref(); // nu ține programul pornit doar pentru asta
