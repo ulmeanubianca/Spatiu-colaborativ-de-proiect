@@ -17,12 +17,16 @@ Testele folosesc o bază de date în memorie și porturi libere alese automat, d
 | `email.test.js` | unitate și integrare | serviciul extern: succes, eroare, fără răspuns, email dublu |
 
 ## Partea B
-DE COMPLETAT de persoana B.
+| Fișier | Tip | Ce verifică |
+|---|---|---|
+| `boards.test.js` | integrare | creare și listare panouri, permisiuni |
+| `tasks.test.js` | integrare | creare, asignare, date invalide, filtrare, ordonare, paginare |
+| `states.test.js` | integrare, STA | tranziții permise și interzise, roluri, versiune, editări simultane, istoric |
 
 ## Coverage
 Praguri: 70% instrucțiuni (statements) și 60% ramuri (branches). `npm run coverage` eșuează dacă scădem sub ele.
 
-Rezultat pentru partea A, la 27.12.2026: 99,75% instrucțiuni, 93,98% ramuri. DE ACTUALIZAT după unirea cu partea B.
+Rezultat pentru tot backendul, la 27.12.2026: 99,85% instrucțiuni, 94,4% ramuri.
 
 Excluse din calcul:
 - `src/server.js`: doar pornește serverul pe un port;

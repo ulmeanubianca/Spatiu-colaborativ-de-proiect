@@ -17,7 +17,10 @@ Client (React, M3) --HTTP/JSON--> Express --Sequelize--> SQLite
 | `models.js`, `db.js` | tabelele și conexiunea la baza de date |
 
 ## Partea B: panouri, sarcini, stări
-DE COMPLETAT de persoana B.
+| Fișier din `backend/src` | Rol |
+|---|---|
+| `routes/tasks.js` | panouri, sarcini, modificări, istoric |
+| `workflow.js` | tranzițiile permise între stări |
 
 ## Securitate
 - **Parole:** salvate doar ca hash `scrypt`, cu sare diferită pentru fiecare cont.
@@ -30,3 +33,4 @@ DE COMPLETAT de persoana B.
 
 ## Decizii
 - [ADR 001: timp real cu SSE](adr/001-rtm.md)
+- [ADR 002: stările sarcinilor](adr/002-sta.md)
