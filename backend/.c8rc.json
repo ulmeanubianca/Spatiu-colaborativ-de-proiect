@@ -1,0 +1,11 @@
+{
+  "all": true,
+  "include": ["src/**"],
+  "exclude": ["src/server.js", "src/init-db.js"],
+  "reporter": ["text", "html"],
+  "check-coverage": true,
+  "statements": 70,
+  "branches": 60,
+  "lines": 70,
+  "functions": 60
+}
