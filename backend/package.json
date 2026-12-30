@@ -8,6 +8,8 @@
     "email": "node simulator/server.js",
     "dev": "node --watch --env-file=.env src/server.js",
     "db:init": "node src/init-db.js",
+    "db:seed": "node scripts/seed.js",
+    "start": "node --env-file=.env src/server.js",
     "coverage": "c8 npm test"
   },
   "keywords": [],
