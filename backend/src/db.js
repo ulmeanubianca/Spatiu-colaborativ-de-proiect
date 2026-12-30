@@ -6,3 +6,10 @@ export const sequelize = new Sequelize({
   storage: process.env.DB_FILE || 'database.sqlite',
   logging: false,
 });
+// SQLite permite o singură scriere odată, așa că salvările își așteaptă rândul
+let queue = Promise.resolve();
+export function inTurn(job) {
+  const result = queue.then(job);
+  queue = result.catch(() => {}); // o eroare nu trebuie să blocheze coada
+  return result;
+}

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sequelize } from '../db.js';
+import { inTurn, sequelize } from '../db.js';
 import { Board, Membership, STATUSES, Task, TaskHistory } from '../models.js';
 import { checkTransition } from '../workflow.js';
 import { emitProjectEvent } from '../events.js';
@@ -146,14 +146,6 @@ async function findTask(req, res) {
 
 const STALE = 'Sarcina a fost modificată între timp. Reîncarcă și încearcă din nou';
 
-// SQLite permite o singură scriere odată, așa că salvările își așteaptă rândul
-let queue = Promise.resolve();
-function inTurn(job) {
-  const result = queue.then(job);
-  queue = result.catch(() => {}); // o eroare nu trebuie să blocheze coada
-  return result;
-}
-
 // Salvează doar dacă versiunea nu s-a schimbat și notează în istoric ce s-a modificat
 async function saveTask(task, changes, userId) {
   return inTurn(() => sequelize.transaction(async (transaction) => {
@@ -192,7 +184,7 @@ router.get('/tasks/:id', requireAuth, async (req, res) => {
 router.patch('/tasks/:id', requireAuth, async (req, res) => {
   const found = await findTask(req, res);
   if (!found) return;
-  const { task, projectId } = found;
+  const { task, projectId, role } = found;
   const body = req.body ?? {};
   const { version, title, description, dueDate, assigneeId } = body;
 
@@ -218,6 +210,11 @@ router.patch('/tasks/:id', requireAuth, async (req, res) => {
   if (assigneeId !== undefined && assigneeId !== null
     && (!Number.isInteger(assigneeId) || !(await hasProjectRole(assigneeId, projectId)))) {
     return res.status(400).json({ error: 'Poți asigna doar un membru al proiectului' });
+  }
+    // Un membru poate prelua o sarcină liberă; pe una deja asignată o mută doar managerul
+  if (assigneeId !== undefined && assigneeId !== task.assigneeId
+    && task.assigneeId !== null && role !== 'manager') {
+    return res.status(403).json({ error: 'Doar managerul poate schimba persoana asignată' });
   }
   if (assigneeId === null && task.status !== 'TODO') {
     return res.status(409).json({ error: 'O sarcină începută trebuie să rămână asignată' });

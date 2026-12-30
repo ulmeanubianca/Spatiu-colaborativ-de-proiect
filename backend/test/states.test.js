@@ -159,3 +159,13 @@ test('modificările invalide sunt respinse', async () => {
   task = (await move(users.ana, task, 'DONE')).body;
   assert.equal((await send(users.ana, 'PATCH', url, { version: 4, title: 'Nou' })).status, 409);
 });
+test('un membru preia o sarcină liberă, dar nu o ia pe a altcuiva', async () => {
+  const free = await newTask({ assigneeId: null });
+  const taken = await newTask(); // asignată lui Ion
+  const assign = (user, task, assigneeId) => (
+    send(user, 'PATCH', `/tasks/${task.id}`, { version: task.version, assigneeId })
+  );
+  assert.equal((await assign(users.eva, free, users.eva.id)).status, 200);
+  assert.equal((await assign(users.eva, taken, users.eva.id)).status, 403);
+  assert.equal((await assign(users.ana, taken, users.eva.id)).status, 200);
+});

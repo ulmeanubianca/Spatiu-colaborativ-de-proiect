@@ -15,18 +15,19 @@ Testele folosesc o bază de date în memorie și porturi libere alese automat, d
 | `events.test.js` | integrare, RTM | evenimente doar pentru membri, izolare între proiecte |
 | `rtm.test.js` | integrare, RTM | 20 de clienți, întârziere, căderea rețelei și reconectarea |
 | `email.test.js` | unitate și integrare | serviciul extern: succes, eroare, fără răspuns, email dublu |
+| `workflow.test.js` | unitate, STA | toate cele 16 combinații de stări, cine are voie să mute sarcina, sarcina neasignată |
 
 ## Partea B
 | Fișier | Tip | Ce verifică |
 |---|---|---|
 | `boards.test.js` | integrare | creare și listare panouri, permisiuni |
 | `tasks.test.js` | integrare | creare, asignare, date invalide, filtrare, ordonare, paginare |
-| `states.test.js` | integrare, STA | tranziții permise și interzise, roluri, versiune, editări simultane, istoric |
+| `states.test.js` | integrare, STA | tranziții permise și interzise, roluri, cine poate schimba asignarea, versiune, editări simultane, istoric |
 
 ## Coverage
 Praguri: 70% instrucțiuni (statements) și 60% ramuri (branches). `npm run coverage` eșuează dacă scădem sub ele.
 
-Rezultat pentru tot backendul, la 27.12.2026: 99,85% instrucțiuni, 94,4% ramuri.
+Rezultat pentru tot backendul, la 30.12.2026: 99,85% instrucțiuni, 94,94% ramuri.
 
 Excluse din calcul:
 - `src/server.js`: doar pornește serverul pe un port;
