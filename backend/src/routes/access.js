@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sequelize } from '../db.js';
+import { inTurn, sequelize } from '../db.js';
 import { Comment, Membership, Project, ROLES, Task, User } from '../models.js';
 import { addClient, disconnectUser, emitProjectEvent } from '../events.js';
 import { createToken, hasProjectRole, requireAuth } from '../auth.js';
@@ -81,15 +81,14 @@ router.post('/projects', requireAuth, async (req, res) => {
   if (!isText(name)) {
     return res.status(400).json({ error: 'Numele proiectului este obligatoriu' });
   }
-  // Tranzacție: se salvează ambele rânduri sau niciunul
-  const project = await sequelize.transaction(async (transaction) => {
+    const project = await inTurn(() => sequelize.transaction(async (transaction) => {
     const created = await Project.create({ name: name.trim(), description }, { transaction });
     await Membership.create(
       { userId: req.user.id, projectId: created.id, role: 'manager' },
       { transaction },
     );
     return created;
-  });
+  }));
   res.status(201).json(publicProject(project, 'manager'));
 });
 
